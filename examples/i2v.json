@@ -1,0 +1,10 @@
+{
+  "input": {
+    "task": "i2v",
+    "prompt": "The camera slowly pushes forward as fog rolls between the trees, with wind and distant birds.",
+    "duration_seconds": 5,
+    "seed": 42,
+    "image_url": "https://example.com/first-frame.png",
+    "image_strength": 0.8
+  }
+}

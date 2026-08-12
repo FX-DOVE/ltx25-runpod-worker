@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ltx25-runpod-worker"
+version = "0.1.0"
+description = "Runpod Serverless worker for LTX-2.5 NVFP4 video generation"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "av>=15,<17",
+  "boto3>=1.40,<2",
+  "huggingface-hub>=0.34,<2",
+  "pillow>=11,<13",
+  "requests>=2.32,<3",
+  "runpod>=1.7,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy>=1.17,<2",
+  "pytest>=8.4,<10",
+  "pytest-cov>=6,<8",
+  "ruff>=0.12,<1",
+]
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_ignores = true
+check_untyped_defs = true
+no_implicit_optional = true
