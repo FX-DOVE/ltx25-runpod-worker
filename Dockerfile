@@ -1,4 +1,4 @@
-ARG CUDA_IMAGE=nvidia/cuda:13.2.0-cudnn-devel-ubuntu24.04
+ARG CUDA_IMAGE=nvidia/cuda:12.8.0-cudnn-devel-ubuntu24.04
 FROM ${CUDA_IMAGE}
 
 ARG LTX_COMMIT=fd4ded7f2d88d3da713abcdd4ad41ecc4a9314ca
@@ -11,7 +11,16 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LTX_OFFLOAD_MODE=none
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates ffmpeg git python3.12 python3.12-dev python3-pip \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        ffmpeg \
+        git \
+        wget \
+        build-essential \
+        python3.12 \
+        python3.12-dev \
+        python3.12-venv \
+        python3-pip \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt
@@ -19,7 +28,7 @@ RUN git clone https://github.com/Lightricks/LTX-2.git \
     && cd LTX-2 \
     && git checkout "${LTX_COMMIT}" \
     && python3.12 -m pip install --break-system-packages --no-cache-dir uv \
-    && uv sync --frozen --no-dev
+    && uv sync --no-dev
 
 ENV PATH=/opt/LTX-2/.venv/bin:${PATH}
 WORKDIR /app
