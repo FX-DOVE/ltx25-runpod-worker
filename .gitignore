@@ -3,11 +3,12 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.mypy_cache/
 .ruff_cache/
 .coverage
 htmlcov/
-models/
-outputs/
-*.safetensors
 *.mp4
+.claude/
+models/
+.DS_Store
+Thumbs.db
+

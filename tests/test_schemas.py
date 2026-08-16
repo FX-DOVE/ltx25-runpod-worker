@@ -1,58 +1,39 @@
-import unittest
+from __future__ import annotations
 
-from src.schemas import FRAME_COUNTS, RequestValidationError, parse_clip_request
+import pytest
+from pydantic import ValidationError
+
+from src.schemas import GenerationInput
 
 
-class ClipRequestTests(unittest.TestCase):
-    def test_t2v_maps_fixed_frames(self):
-        for duration, frames in FRAME_COUNTS.items():
-            request = parse_clip_request(
-                {"task": "t2v", "prompt": "A shot", "duration_seconds": duration, "seed": 7}
-            )
-            self.assertEqual(frames, request.num_frames)
-            self.assertEqual(1, frames % 8)
+def test_t2v_defaults() -> None:
+    request = GenerationInput.model_validate({"task": "t2v", "prompt": "A bird takes flight"})
+    assert request.duration_seconds == 5
+    assert request.aspect_ratio == "16:9"
+    assert request.image_strength == 0.8
 
-    def test_i2v_accepts_https_first_frame(self):
-        request = parse_clip_request(
-            {
-                "task": "i2v",
-                "prompt": "Move forward",
-                "duration_seconds": 5,
-                "image_url": "https://cdn.example.com/a.png",
-                "image_strength": 0.7,
-            }
+
+@pytest.mark.parametrize("duration", [4, 6, 15])
+def test_only_five_or_ten_seconds(duration: int) -> None:
+    with pytest.raises(ValidationError):
+        GenerationInput.model_validate({"task": "t2v", "prompt": "test", "duration_seconds": duration})
+
+
+def test_i2v_requires_image() -> None:
+    with pytest.raises(ValidationError, match="requires image_url"):
+        GenerationInput.model_validate({"task": "i2v", "prompt": "test"})
+
+
+def test_t2v_rejects_image_and_unknown_fields() -> None:
+    with pytest.raises(ValidationError):
+        GenerationInput.model_validate({"task": "t2v", "prompt": "test", "image_url": "https://example.com/a.png"})
+    with pytest.raises(ValidationError):
+        GenerationInput.model_validate({"task": "t2v", "prompt": "test", "unknown": True})
+
+
+@pytest.mark.parametrize("strength", [-0.1, 1.1])
+def test_image_strength_bounds(strength: float) -> None:
+    with pytest.raises(ValidationError):
+        GenerationInput.model_validate(
+            {"task": "i2v", "prompt": "test", "image_url": "https://example.com/a.png", "image_strength": strength}
         )
-        self.assertEqual("i2v", request.task)
-        self.assertEqual(0.7, request.image_strength)
-
-    def test_unknown_field_is_rejected(self):
-        with self.assertRaises(RequestValidationError):
-            parse_clip_request(
-                {"task": "t2v", "prompt": "x", "duration_seconds": 5, "width": 640}
-            )
-
-    def test_t2v_rejects_image_fields(self):
-        with self.assertRaises(RequestValidationError):
-            parse_clip_request(
-                {
-                    "task": "t2v",
-                    "prompt": "x",
-                    "duration_seconds": 5,
-                    "image_url": "https://example.com/a.png",
-                }
-            )
-
-    def test_i2v_requires_https(self):
-        with self.assertRaises(RequestValidationError):
-            parse_clip_request(
-                {
-                    "task": "i2v",
-                    "prompt": "x",
-                    "duration_seconds": 5,
-                    "image_url": "http://example.com/a.png",
-                }
-            )
-
-
-if __name__ == "__main__":
-    unittest.main()

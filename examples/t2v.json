@@ -1,8 +1,9 @@
 {
   "input": {
     "task": "t2v",
-    "prompt": "A cinematic wide shot of a sailboat crossing a moonlit bay, with gentle waves and distant gulls.",
-    "duration_seconds": 5,
+    "prompt": "A paper boat crosses a rain puddle at blue hour. Gentle rain falls, with distant city traffic and soft piano music.",
+    "duration_seconds": 10,
+    "aspect_ratio": "16:9",
     "seed": 42
   }
 }

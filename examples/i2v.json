@@ -1,10 +1,11 @@
 {
   "input": {
     "task": "i2v",
-    "prompt": "The camera slowly pushes forward as fog rolls between the trees, with wind and distant birds.",
-    "duration_seconds": 5,
-    "seed": 42,
-    "image_url": "https://example.com/first-frame.png",
-    "image_strength": 0.8
+    "prompt": "Animate <Picture 1> as the opening frame. The camera slowly pushes forward while leaves move in a light breeze. Birds chirp and leaves rustle naturally.",
+    "image_url": "https://your-public-bucket.example/frame.png",
+    "image_strength": 0.8,
+    "duration_seconds": 10,
+    "aspect_ratio": "16:9",
+    "seed": 42
   }
 }

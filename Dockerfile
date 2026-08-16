@@ -1,51 +1,34 @@
-# syntax=docker/dockerfile:1.8
 ARG CUDA_IMAGE=nvidia/cuda:13.2.0-cudnn-devel-ubuntu24.04
-FROM ${CUDA_IMAGE} AS builder
+FROM ${CUDA_IMAGE}
 
-ARG DEBIAN_FRONTEND=noninteractive
-ARG LTX_COMMIT=d151147788a9284cca791edc6ce898007e727fe6
-ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_NO_CACHE_DIR=1 \
-    TORCH_CUDA_ARCH_LIST=12.0 \
-    CUDA_HOME=/usr/local/cuda
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential git python3.12 python3.12-dev python3-pip python3-venv ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-RUN python3.12 -m venv /opt/venv
-ENV PATH=/opt/venv/bin:$PATH
-RUN python -m pip install --upgrade pip setuptools wheel \
-    && python -m pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu132
-RUN git clone https://github.com/Lightricks/LTX-2.git /opt/LTX-2 \
-    && git -C /opt/LTX-2 checkout --detach ${LTX_COMMIT} \
-    && test "$(git -C /opt/LTX-2 rev-parse HEAD)" = "${LTX_COMMIT}"
-RUN python -m pip install /opt/LTX-2/packages/ltx-core /opt/LTX-2/packages/ltx-pipelines \
-    && python -m pip install --no-build-isolation /opt/LTX-2/packages/ltx-kernels
-
-WORKDIR /build
-COPY pyproject.toml ./
-COPY src ./src
-RUN python -m pip install .
-
-FROM ${CUDA_IMAGE} AS runtime
-ARG DEBIAN_FRONTEND=noninteractive
-ENV PATH=/opt/venv/bin:$PATH \
+ARG LTX_COMMIT=fd4ded7f2d88d3da713abcdd4ad41ecc4a9314ca
+ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
-    LTX_MODEL_ROOT=/runpod-volume/models/ltx-2.5 \
-    HF_HUB_OFFLINE=1 \
-    TRANSFORMERS_OFFLINE=1
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        python3.12 libgl1 libglib2.0-0 libsm6 libxext6 libxrender1 \
-    && rm -rf /var/lib/apt/lists/*
-COPY --from=builder /opt/venv /opt/venv
-WORKDIR /app
-COPY src ./src
-RUN useradd --create-home --uid 10001 worker \
-    && chown -R worker:worker /app
-USER worker
+    UV_LINK_MODE=copy \
+    LTX_CHECKPOINT_PATH=/models/ltx-2.3/ltx-2.3-22b-distilled-1.1.safetensors \
+    LTX_SPATIAL_UPSAMPLER_PATH=/models/ltx-2.3/ltx-2.3-spatial-upscaler-x2-1.1.safetensors \
+    LTX_GEMMA_ROOT=/models/gemma-3-12b \
+    LTX_OFFLOAD_MODE=none
 
-# Import checks catch missing compiled kernels/shared libraries before accepting jobs.
-RUN python -c "import torch, ltx_core, ltx_pipelines, ltx_kernels; from src.handler import handler; print(torch.__version__)"
-CMD ["python", "-m", "src.handler"]
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg git python3.12 python3.12-dev python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt
+RUN git clone https://github.com/Lightricks/LTX-2.git \
+    && cd LTX-2 \
+    && git checkout "${LTX_COMMIT}" \
+    && python3.12 -m pip install --break-system-packages --no-cache-dir uv \
+    && uv sync --frozen --no-dev
+
+ENV PATH=/opt/LTX-2/.venv/bin:${PATH}
+WORKDIR /app
+COPY requirements.txt /app/requirements.txt
+RUN python -m pip install --no-cache-dir -r /app/requirements.txt
+
+COPY src /app/src
+COPY scripts /app/scripts
+COPY handler.py entrypoint.sh /app/
+RUN chmod +x /app/entrypoint.sh /app/scripts/prepare_models.sh
+
+CMD ["/app/entrypoint.sh"]

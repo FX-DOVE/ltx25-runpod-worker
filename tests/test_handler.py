@@ -1,65 +1,45 @@
-import unittest
-from unittest.mock import Mock, patch
+from __future__ import annotations
 
-from src.config import Settings
-from src.handler import configure, handler
-from src.media_validation import MediaInfo
-from src.r2_storage import StoredObject
+from dataclasses import replace
+from pathlib import Path
 
-
-class HandlerTests(unittest.TestCase):
-    def setUp(self):
-        self.settings = Settings.from_env(
-            {
-                "R2_ENDPOINT_URL": "https://account.r2.cloudflarestorage.com",
-                "R2_BUCKET": "clips",
-                "R2_ACCESS_KEY_ID": "access",
-                "R2_SECRET_ACCESS_KEY": "secret",
-            }
-        )
-        self.runtime = Mock()
-        self.storage = Mock()
-        self.storage.upload_verified.return_value = StoredObject(
-            key="clips/a.mp4", url="https://signed.example/a"
-        )
-        configure(self.settings, self.runtime, self.storage)
-
-    @patch("src.handler.validate_mp4")
-    def test_success(self, validate):
-        validate.return_value = MediaInfo(3, 1280, 704, 5.0, "h264", "aac")
-
-        def write_output(_request, output_path, _image_path):
-            output_path.write_bytes(b"abc")
-
-        self.runtime.generate.side_effect = write_output
-        result = handler(
-            {
-                "id": "job-1",
-                "input": {"task": "t2v", "prompt": "A shot", "duration_seconds": 5, "seed": 1},
-            }
-        )
-        self.assertEqual("completed", result["status"])
-        self.assertTrue(result["audio"])
-        self.assertEqual(1280, result["width"])
-
-    def test_validation_error_is_sanitized(self):
-        result = handler({"id": "job-2", "input": {"task": "t2v"}})
-        self.assertEqual("INVALID_REQUEST", result["error"]["code"])
-        self.runtime.generate.assert_not_called()
-
-    def test_generation_exception_is_not_returned(self):
-        from src.ltx_runtime import GenerationError
-
-        self.runtime.generate.side_effect = GenerationError("secret internal path")
-        result = handler(
-            {
-                "id": "job-3",
-                "input": {"task": "t2v", "prompt": "A shot", "duration_seconds": 5},
-            }
-        )
-        self.assertEqual("GENERATION_FAILED", result["error"]["code"])
-        self.assertNotIn("secret", str(result))
+import handler as worker
+from src.ltx_pipeline import LTXOutput
 
 
-if __name__ == "__main__":
-    unittest.main()
+class FakeLTX:
+    def __init__(self) -> None:
+        self.request = None
+        self.image_path = None
+
+    def generate(self, request, image_path: Path | None, destination: Path):
+        self.request = request
+        self.image_path = image_path
+        destination.write_bytes(b"video-with-audio")
+        return LTXOutput(destination, 1024, 576, 121, 12.5)
+
+
+class FakeStorage:
+    def upload_video(self, path: Path, job_id: str):
+        assert path.read_bytes() == b"video-with-audio"
+        return "ltx-2.3/video.mp4", "https://signed.test/video.mp4"
+
+
+def test_processes_t2v_and_cleans_temp_directory(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(worker, "settings", replace(worker.settings, work_dir=str(tmp_path)))
+    pipeline = FakeLTX()
+    result = worker.process_job(
+        {"id": "job-1", "input": {"task": "t2v", "prompt": "A sunrise with birdsong", "duration_seconds": 5}},
+        ltx_pipeline=pipeline,
+        object_storage=FakeStorage(),
+    )
+    assert result["video_url"] == "https://signed.test/video.mp4"
+    assert result["native_audio"] is True
+    assert result["frame_count"] == 121
+    assert pipeline.image_path is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_invalid_input_returns_structured_error() -> None:
+    result = worker.process_job({"input": {"task": "i2v", "prompt": "No image"}})
+    assert result["error"] == "invalid_input"

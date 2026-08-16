@@ -1,117 +1,45 @@
-"""Strict request validation for one clip per Runpod job."""
-
 from __future__ import annotations
 
-import secrets
-from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any
-from urllib.parse import urlparse
+from typing import Literal
 
-WIDTH = 1280
-HEIGHT = 704
-FPS = 24
-FRAME_COUNTS = {5: 121, 10: 241}
-_ALLOWED_FIELDS = {
-    "task",
-    "prompt",
-    "duration_seconds",
-    "seed",
-    "image_url",
-    "image_strength",
-}
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class RequestValidationError(ValueError):
-    """An invalid client request with a stable machine-readable code."""
-
-    def __init__(self, message: str, code: str = "INVALID_REQUEST") -> None:
-        super().__init__(message)
-        self.code = code
+AspectRatio = Literal["16:9", "9:16", "1:1"]
+Duration = Literal[5, 10]
 
 
-@dataclass(frozen=True, slots=True)
-class ClipRequest:
-    task: str
-    prompt: str
-    duration_seconds: int
+class GenerationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    task: Literal["t2v", "i2v"]
+    prompt: str = Field(min_length=1, max_length=20_000)
+    duration_seconds: Duration = 5
+    aspect_ratio: AspectRatio = "16:9"
+    seed: int = Field(default=0, ge=0, le=2**31 - 1)
+    image_url: str | None = Field(default=None, max_length=2_048)
+    image_strength: float = Field(default=0.8, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_task_inputs(self) -> "GenerationInput":
+        if self.task == "t2v" and self.image_url:
+            raise ValueError("t2v does not accept image_url")
+        if self.task == "i2v" and not self.image_url:
+            raise ValueError("i2v requires image_url")
+        return self
+
+
+class GenerationResult(BaseModel):
+    video_url: str
+    object_key: str
+    task: Literal["t2v", "i2v"]
+    model: str = "Lightricks/LTX-2.3"
+    duration_seconds: Duration
+    width: int
+    height: int
+    frame_count: int
+    fps: float = 24.0
+    native_audio: bool = True
+    aspect_ratio: AspectRatio
     seed: int
-    image_url: str | None = None
-    image_strength: float = 0.8
-
-    @property
-    def num_frames(self) -> int:
-        return FRAME_COUNTS[self.duration_seconds]
-
-
-def _validate_image_url(value: Any) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise RequestValidationError("image_url is required for i2v")
-    url = value.strip()
-    parsed = urlparse(url)
-    if (
-        parsed.scheme.lower() != "https"
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-    ):
-        raise RequestValidationError(
-            "image_url must be an HTTPS URL without embedded credentials"
-        )
-    return url
-
-
-def parse_clip_request(payload: Any, prompt_max_chars: int = 6000) -> ClipRequest:
-    if not isinstance(payload, Mapping):
-        raise RequestValidationError("input must be a JSON object")
-
-    unknown = sorted(set(payload) - _ALLOWED_FIELDS)
-    if unknown:
-        raise RequestValidationError(f"Unknown input fields: {', '.join(unknown)}")
-
-    task = payload.get("task")
-    if task not in {"t2v", "i2v"}:
-        raise RequestValidationError("task must be 't2v' or 'i2v'")
-
-    prompt = payload.get("prompt")
-    if not isinstance(prompt, str) or not prompt.strip():
-        raise RequestValidationError("prompt must be a non-empty string")
-    prompt = prompt.strip()
-    if len(prompt) > prompt_max_chars:
-        raise RequestValidationError(
-            f"prompt must not exceed {prompt_max_chars} characters"
-        )
-
-    duration = payload.get("duration_seconds")
-    if isinstance(duration, bool) or duration not in FRAME_COUNTS:
-        raise RequestValidationError("duration_seconds must be 5 or 10")
-
-    seed = payload.get("seed")
-    if seed is None:
-        seed = secrets.randbelow(2**32)
-    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**32:
-        raise RequestValidationError("seed must be an integer between 0 and 4294967295")
-
-    strength = payload.get("image_strength", 0.8)
-    if isinstance(strength, bool) or not isinstance(strength, int | float):
-        raise RequestValidationError("image_strength must be a number")
-    strength = float(strength)
-    if not 0.0 <= strength <= 1.0:
-        raise RequestValidationError("image_strength must be between 0 and 1")
-
-    image_url = payload.get("image_url")
-    if task == "i2v":
-        image_url = _validate_image_url(image_url)
-    elif image_url is not None:
-        raise RequestValidationError("image_url is only valid for i2v")
-    if task == "t2v" and "image_strength" in payload:
-        raise RequestValidationError("image_strength is only valid for i2v")
-
-    return ClipRequest(
-        task=task,
-        prompt=prompt,
-        duration_seconds=duration,
-        seed=seed,
-        image_url=image_url,
-        image_strength=strength,
-    )
+    generation_seconds: float = Field(ge=0)
